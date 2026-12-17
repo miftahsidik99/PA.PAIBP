@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { motion } from 'motion/react';
 import { useStore } from '../store/useStore';
-import { Download, Save, BrainCircuit, Lock, Unlock, CheckCircle2 } from 'lucide-react';
+import { Download, Save, BrainCircuit, Lock, Unlock, CheckCircle2, FileSpreadsheet } from 'lucide-react';
 import { cpData } from '../data/cp';
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType, AlignmentType, PageOrientation, BorderStyle, VerticalAlign } from 'docx';
 import { saveAs } from 'file-saver';
 import { eachDayOfInterval, format, getDay, isSameMonth } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { generateAtpBatchClient } from '../lib/geminiClient';
+import { downloadProtaTpExcel, getFaseFromGrade } from '../lib/protaExcel';
 
 export default function Prota() {
   const { 
@@ -26,6 +27,7 @@ export default function Prota() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [selectedGrade, setSelectedGrade] = useState<number>(1);
   const [protaData, setProtaData] = useState<any[]>([]);
   const [savedProtas, setSavedProtas] = useState<Record<number, any[]>>({});
@@ -103,6 +105,40 @@ export default function Prota() {
       alert('Gagal menyimpan Program Tahunan.');
     }
     setSaving(false);
+  };
+
+  const handleToggleLock = () => {
+    if (protaData.length === 0) {
+      alert("Hasilkan atau simpan Prota terlebih dahulu sebelum mengunci.");
+      return;
+    }
+    if (!lockedProtas[selectedGrade]) {
+      const newData = { ...savedProtas, [selectedGrade]: protaData };
+      setStoreProtas(newData);
+      setSavedProtas(newData);
+    }
+    toggleLockProta(selectedGrade);
+  };
+
+  const handleDownloadTpExcel = async () => {
+    if (protaData.length === 0 || !lockedProtas[selectedGrade]) {
+      alert(`Pastikan Prota Kelas ${selectedGrade} sudah dihasilkan dan dikunci terlebih dahulu.`);
+      return;
+    }
+    setExportingExcel(true);
+    try {
+      await downloadProtaTpExcel(
+        protaData,
+        selectedGrade,
+        'Pendidikan Agama Islam dan Budi Pekerti',
+        getEffectiveDates()
+      );
+    } catch (error: any) {
+      console.error(error);
+      alert(error?.message || 'Gagal mengunduh file Excel TP.');
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const getEffectiveDates = () => {
@@ -367,15 +403,9 @@ export default function Prota() {
               {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
             <button 
-              onClick={() => {
-                if (protaData.length === 0) {
-                  alert("Hasilkan atau simpan Prota terlebih dahulu sebelum mengunci.");
-                  return;
-                }
-                toggleLockProta(selectedGrade);
-              }}
+              onClick={handleToggleLock}
               disabled={protaData.length === 0}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl font-bold transition-all disabled:opacity-50 text-sm ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-2xl font-bold transition-all disabled:opacity-50 text-sm whitespace-nowrap shrink-0 cursor-pointer ${
                 lockedProtas[selectedGrade]
                   ? 'bg-amber-600 text-white hover:bg-amber-700 shadow-md shadow-amber-200'
                   : 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-md shadow-emerald-200'
@@ -387,39 +417,68 @@ export default function Prota() {
             <button 
               onClick={generateDoc}
               disabled={protaData.length === 0}
-              className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-2xl font-bold shadow-lg shadow-slate-200 hover:bg-slate-900 transition-colors disabled:opacity-50 text-sm"
+              className="flex items-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-2xl font-bold shadow-lg shadow-slate-200 hover:bg-slate-900 transition-colors disabled:opacity-50 text-sm whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download size={18} />
               Unduh Word ({paperSize})
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadTpExcel}
+              disabled={protaData.length === 0 || !lockedProtas[selectedGrade] || exportingExcel}
+              title={
+                lockedProtas[selectedGrade]
+                  ? `Unduh Excel deskripsi TP Kelas ${selectedGrade} (format f_tp_ maks 100 karakter)`
+                  : `Kunci Prota Kelas ${selectedGrade} terlebih dahulu untuk mengunduh Excel TP`
+              }
+              className="flex items-center gap-2 bg-teal-700 text-white px-4 py-2 rounded-2xl font-bold shadow-lg shadow-teal-200 hover:bg-teal-800 transition-colors disabled:opacity-45 disabled:cursor-not-allowed text-sm whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileSpreadsheet size={18} />
+              {exportingExcel ? 'Menyiapkan Excel...' : 'Unduh Excel TP'}
             </button>
           </div>
         </div>
 
         {/* Lock Status Banner */}
         {lockedProtas[selectedGrade] && (
-          <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl shadow-sm flex items-center justify-between gap-3 text-xs md:text-sm font-semibold">
+          <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs md:text-sm font-semibold">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 size={18} className="text-emerald-600 flex-shrink-0" />
-              <span>Program Tahunan Kelas {selectedGrade} telah <strong>Tersimpan & Terkunci</strong>. Data otomatis siap digunakan secara akurat pada <strong>Jurnal Mengajar Guru</strong>.</span>
+              <span>
+                Program Tahunan Kelas {selectedGrade} ({getFaseFromGrade(selectedGrade)}) telah <strong>Tersimpan &amp; Terkunci</strong>. Data siap digunakan pada <strong>Jurnal Mengajar Guru</strong> dan ekspor Excel TP e-Rapor.
+              </span>
             </div>
-            <button
-              onClick={() => toggleLockProta(selectedGrade)}
-              className="text-xs bg-white text-emerald-700 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Unlock size={14} />
-              Buka Kunci
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadTpExcel}
+                disabled={protaData.length === 0 || exportingExcel}
+                className="text-xs bg-teal-700 text-white font-bold px-3.5 py-1.5 rounded-xl hover:bg-teal-800 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <FileSpreadsheet size={14} />
+                {exportingExcel ? 'Memproses...' : `Unduh Excel TP (Kelas ${selectedGrade})`}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleLock}
+                className="text-xs bg-white text-emerald-700 font-bold px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Unlock size={14} />
+                Buka Kunci
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="mb-6 flex gap-2">
+        <div className="mb-6 flex flex-wrap gap-2">
           {[1,2,3,4,5,6].map(grade => (
             <button
               key={grade}
               onClick={() => handleGradeChange(grade)}
-              className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${selectedGrade === grade ? 'bg-white/60 shadow-sm border border-white/40 text-emerald-700' : 'bg-white/30 text-slate-600 border border-white/40 hover:bg-white/50'}`}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${selectedGrade === grade ? 'bg-white/80 shadow-sm border border-emerald-200 text-emerald-700' : 'bg-white/30 text-slate-600 border border-white/40 hover:bg-white/50'}`}
             >
-              Kelas {grade}
+              <span>Kelas {grade}</span>
+              {lockedProtas[grade] && <Lock size={13} className="text-amber-600" />}
             </button>
           ))}
         </div>
